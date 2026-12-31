@@ -64,22 +64,19 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Central Publishing credentials
+      - name: Import Central Publishing signing key
         if: steps.snapshot.outputs.deploy == 'true'
         uses: actions/setup-java@v4
         with:
           java-version: 17
           distribution: 'temurin'
           cache: 'maven'
-          server-id: central
-          server-username: CENTRAL_USERNAME
-          server-password: CENTRAL_TOKEN
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: GPG_PASSPHRASE
 
       - name: Deploy to Central Publishing
         if: steps.snapshot.outputs.deploy == 'true'
-        run: ./mvnw -B -ntp -DskipTests deploy -P central
+        run: ./mvnw -B -ntp --settings .github/snapshot-settings.xml -DskipTests deploy -P central
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
