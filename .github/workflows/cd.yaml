@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: 17
           distribution: 'temurin'
@@ -66,7 +66,7 @@ jobs:
 
       - name: Import Central Publishing signing key
         if: steps.snapshot.outputs.deploy == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: 17
           distribution: 'temurin'
