@@ -20,7 +20,7 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
   private static final String DUMP_IMPORT_PATH = importPath("dumps", "import.dump");
   private static final String SNAPSHOT_IMPORT_PATH = importPath("snapshots", "import.snapshot");
   private static final DockerImageName DEFAULT_IMAGE_NAME = DockerImageName.parse("getmeili/meilisearch");
-  private static final String DEFAULT_IMAGE_TAG = "v1.43.0";
+  private static final String DEFAULT_IMAGE_TAG = "v1.60.2";
 
   private List<DocumentFixture> documentFixtures = List.of();
   private ImportType importType;

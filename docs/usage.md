@@ -18,7 +18,7 @@ version:
 ```java
 @Container
 MeilisearchContainer container = new MeilisearchContainer(
-    DockerImageName.parse("getmeili/meilisearch:v1.43.0"));
+    DockerImageName.parse("getmeili/meilisearch:v1.60.2"));
 ```
 
 ## Configure runtime options
@@ -181,9 +181,12 @@ static MeilisearchContainer container = new MeilisearchContainer()
     .withSnapshotImport(MountableFile.forClasspathResource("meilisearch/fixtures/movies.snapshot"));
 ```
 
-Snapshots are exact copies of Meilisearch data and must be created with the same
-Meilisearch version as the container image that imports them. Use dumps when you
-need a fixture that can move across Meilisearch versions.
+Snapshots are exact copies of Meilisearch data and are not guaranteed to be
+portable across versions. Create snapshots with the same Meilisearch version as
+the importing image; use dumps when moving data across versions. The bundled
+test snapshot was created with v1.43.0 and has also been verified with the
+v1.60.2 default image, but this does not guarantee compatibility with other
+versions.
 
 Dump and snapshot imports are strict by default. Only one import source can be
 configured per container. Dump helpers only apply to dump imports, and snapshot
