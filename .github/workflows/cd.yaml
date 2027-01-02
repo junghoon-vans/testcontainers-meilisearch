@@ -1,88 +1,114 @@
-name: Snapshot CD
+name: CD
 on:
   push:
-    branches:
-      - main
-      - 1.x
+    branches: [main, 1.x]
+  workflow_call:
+    inputs:
+      release_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+    secrets:
+      CENTRAL_USERNAME:
+        required: true
+      CENTRAL_TOKEN:
+        required: true
+      GPG_PRIVATE_KEY:
+        required: true
+      GPG_PASSPHRASE:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
 concurrency:
-  group: snapshot-${{ github.ref }}
+  group: cd-${{ inputs.release_sha || github.ref }}
   cancel-in-progress: false
+
 jobs:
   deploy:
-    name: Deploy snapshot
+    name: Deploy to Central
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up Java
-        uses: actions/setup-java@v6
         with:
-          java-version: 17
-          distribution: 'temurin'
-          cache: 'maven'
+          ref: ${{ inputs.release_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Determine snapshot deployment
-        id: snapshot
+      - name: Check deployment state
+        id: state
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          VERSION=$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)
-
-          case "${{ github.ref_name }}" in
-            main)
-              EXPECTED_MAJOR=2
-              ;;
-            1.x)
-              EXPECTED_MAJOR=1
-              ;;
-            *)
-              echo "Snapshot deployments are only supported from main or 1.x, got: ${{ github.ref_name }}"
-              exit 1
-              ;;
-          esac
-
-          if [[ "$VERSION" != "$EXPECTED_MAJOR".* ]]; then
-            echo "${{ github.ref_name }} requires a $EXPECTED_MAJOR.* project version, got: $VERSION"
-            exit 1
+          if [[ -z "$RELEASE_SHA" ]]; then
+            [[ "$EVENT_NAME" == push ]] || { echo '::error::Snapshot deployment requires a branch push'; exit 1; }
+            node .github/scripts/release-finalization.mjs snapshot pom.xml "$BRANCH" | tee -a "$GITHUB_OUTPUT"
+          else
+            if [[ ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ || "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]]; then
+              echo '::error::Invalid release SHA'; exit 1
+            fi
+            git fetch --no-tags origin main
+            git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo '::error::Release commit is not on main'; exit 1; }
+            node .github/scripts/release-finalization.mjs inspect pom.xml "$(git log -1 --format=%s)" > /tmp/release-state
+            cat /tmp/release-state
+            if ! grep -Fx 'release=true' /tmp/release-state || ! grep -Fx "version=$RELEASE_VERSION" /tmp/release-state; then
+              echo '::error::Release commit/version mismatch'; exit 1
+            fi
+            bash .github/scripts/check-central-release.sh "$RELEASE_VERSION" "$RELEASE_SHA" | tee -a "$GITHUB_OUTPUT"
           fi
-
-          if [[ "$VERSION" != *-SNAPSHOT ]]; then
-            echo "Project version is not a snapshot; skipping snapshot deployment: $VERSION"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "deploy=true" >> "$GITHUB_OUTPUT"
 
       - name: Verify Central Publishing secrets
-        if: steps.snapshot.outputs.deploy == 'true'
+        if: steps.state.outputs.deploy == 'true'
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          if [[ -z "$CENTRAL_USERNAME" || -z "$CENTRAL_TOKEN" ]]; then
-            echo "CENTRAL_USERNAME and CENTRAL_TOKEN repository secrets are required for Central Publishing."
-            echo "Create a Sonatype Central Portal user token and save it as those secrets."
+          if [[ -z "$CENTRAL_USERNAME" || -z "$CENTRAL_TOKEN" || -z "$GPG_PRIVATE_KEY" || -z "$GPG_PASSPHRASE" ]]; then
+            echo '::error::Central Publishing credentials and signing secrets are required.'
             exit 1
           fi
 
-      - name: Import Central Publishing signing key
-        if: steps.snapshot.outputs.deploy == 'true'
+      - name: Set up Central Publishing credentials
+        if: steps.state.outputs.deploy == 'true'
         uses: actions/setup-java@v6
         with:
           java-version: 17
-          distribution: 'temurin'
-          cache: 'maven'
+          distribution: temurin
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_TOKEN
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: GPG_PASSPHRASE
 
       - name: Deploy to Central Publishing
-        if: steps.snapshot.outputs.deploy == 'true'
-        run: ./mvnw -B -ntp --settings .github/snapshot-settings.xml -DskipTests deploy -P central
+        if: steps.state.outputs.deploy == 'true'
         env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           MAVEN_OPTS: >
             --add-opens=java.base/java.util=ALL-UNNAMED
             --add-opens=java.base/java.lang.reflect=ALL-UNNAMED
             --add-opens=java.base/java.text=ALL-UNNAMED
             --add-opens=java.desktop/java.awt.font=ALL-UNNAMED
+        run: |
+          if [[ -z "$RELEASE_SHA" ]]; then
+            ./mvnw -B -ntp --settings .github/snapshot-settings.xml -DskipTests deploy -P central
+          else
+            ./mvnw -B -ntp -DskipTests -Drelease.commit="$RELEASE_SHA" deploy -P central
+          fi

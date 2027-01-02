@@ -5,6 +5,10 @@ on:
       - main
 jobs:
   update_release_draft:
+    # Release Finalization owns the draft until the next snapshot commit.
+    if: >
+      !startsWith(github.event.head_commit.message, 'Release ') ||
+      github.event.head_commit.author.email != '41898282+github-actions[bot]@users.noreply.github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: release-drafter/release-drafter@v8

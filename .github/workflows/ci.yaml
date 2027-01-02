@@ -32,6 +32,9 @@ jobs:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
+      - name: Test release automation guards
+        run: node --test .github/scripts/release-finalization.test.mjs
+
       - name: Build and analyze
         env:
           TESTCONTAINERS_RYUK_DISABLED: true
