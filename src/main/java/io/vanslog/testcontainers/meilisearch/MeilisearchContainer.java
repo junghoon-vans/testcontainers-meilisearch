@@ -176,7 +176,9 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
   }
 
   private void configureImportType(ImportType importType) {
-    assertImportTypeCompatible(importType);
+    if (this.importType != null) {
+      throw new IllegalStateException("Only one Meilisearch import source can be configured per container");
+    }
     if (hasFlagsForDifferentImportType(importType)) {
       throw new IllegalStateException("Import flags must match the configured import type");
     }
