@@ -2,5 +2,42 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "Validate shared GitHub Actions tooling together in CI.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": [
+        "actions/cache",
+        "actions/checkout",
+        "actions/setup-java"
+      ],
+      "groupName": "GitHub Actions CI tooling",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Validate the Maven distribution and wrapper scripts together on JDK 17.",
+      "matchManagers": ["maven-wrapper"],
+      "groupName": "Maven wrapper toolchain"
+    },
+    {
+      "description": "Keep the Testcontainers core and JUnit integration updates together.",
+      "matchManagers": ["maven"],
+      "matchPackageNames": [
+        "org.testcontainers:testcontainers",
+        "org.testcontainers:testcontainers-junit-jupiter"
+      ],
+      "groupName": "Testcontainers modules"
+    },
+    {
+      "description": "Batch minor and patch updates for test assertions and logging.",
+      "matchManagers": ["maven"],
+      "matchPackageNames": [
+        "org.assertj:assertj-core",
+        "ch.qos.logback:logback-classic"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Test support libraries"
+    }
   ]
 }
