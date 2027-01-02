@@ -46,7 +46,7 @@ The `v2.x` line targets Java 17 or newer and Testcontainers 2.x.
 ### Gradle
 
 ```groovy
-testImplementation 'io.vanslog:testcontainers-meilisearch:2.0.0'
+testImplementation 'io.vanslog:testcontainers-meilisearch:2.1.0'
 ```
 
 ### Maven
@@ -54,7 +54,7 @@ testImplementation 'io.vanslog:testcontainers-meilisearch:2.0.0'
 <dependency>
     <groupId>io.vanslog</groupId>
     <artifactId>testcontainers-meilisearch</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
     <scope>test</scope>
 </dependency>
 ```
