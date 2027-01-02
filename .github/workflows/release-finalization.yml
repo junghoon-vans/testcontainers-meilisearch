@@ -93,6 +93,29 @@ jobs:
           if [[ "$main_state" == snapshot && "$central" != deploy=false ]]; then
             echo '::error::Next snapshot exists but Central does not have this release'; exit 1
           fi
+          echo "$central" >> "$GITHUB_OUTPUT"
+
+      - name: Verify publishing prerequisites
+        if: ${{ !inputs.dry_run }}
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          DEPLOY: ${{ steps.remote.outputs.deploy }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          [[ -n "$RELEASE_TOKEN" ]] || { echo '::error::RELEASE_TOKEN is required for a live release'; exit 1; }
+          case "$DEPLOY" in
+            false) ;;
+            true)
+              if [[ -z "$CENTRAL_USERNAME" || -z "$CENTRAL_TOKEN" || -z "$GPG_PRIVATE_KEY" || -z "$GPG_PASSPHRASE" ]]; then
+                echo '::error::Central Publishing credentials and signing secrets are required before pushing a release.'
+                exit 1
+              fi
+              ;;
+            *) echo '::error::Missing Central Publishing state'; exit 1 ;;
+          esac
 
       - uses: actions/setup-java@v6
         with:
@@ -143,6 +166,7 @@ jobs:
       release_sha: ${{ needs.prepare.outputs.release_sha }}
       version: ${{ needs.prepare.outputs.version }}
     secrets:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
       CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
       CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
       GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}

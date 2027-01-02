@@ -11,6 +11,8 @@ on:
         required: true
         type: string
     secrets:
+      RELEASE_TOKEN:
+        required: true
       CENTRAL_USERNAME:
         required: true
       CENTRAL_TOKEN:
@@ -97,6 +99,28 @@ jobs:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: GPG_PASSPHRASE
 
+      - name: Reserve a single Central upload for this version
+        if: steps.state.outputs.deploy == 'true' && inputs.release_sha != ''
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          git fetch --no-tags origin main
+          main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$(git rev-parse origin/main)")"
+          [[ "$main_state" == release ]] || { echo '::error::Cannot deploy after the next snapshot'; exit 1; }
+          # Create Ref fails if the marker already exists, including after a cancelled runner.
+          # A verified public JAR bypasses this step, so its marker does not block finalization.
+          marker="release-attempts/v$RELEASE_VERSION"
+          if ! gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$marker" -f "sha=$RELEASE_SHA" --silent; then
+            echo "::error::Could not reserve $marker; no upload attempted."
+            echo 'Check the Central Portal. If a deployment is in progress, let it finish and rerun after the JAR is public.'
+            echo "Only if Central confirms no deployment exists (or a failed one was dropped), remove the $marker branch and rerun."
+            exit 1
+          fi
+
       - name: Deploy to Central Publishing
         if: steps.state.outputs.deploy == 'true'
         env:
@@ -114,8 +138,5 @@ jobs:
           if [[ -z "$RELEASE_SHA" ]]; then
             ./mvnw -B -ntp --settings .github/snapshot-settings.xml -DskipTests deploy -P central
           else
-            git fetch --no-tags origin main
-            main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$(git rev-parse origin/main)")"
-            [[ "$main_state" == release ]] || { echo '::error::Cannot deploy after the next snapshot'; exit 1; }
             ./mvnw -B -ntp -DskipTests -Drelease.commit="$RELEASE_SHA" deploy -P central
           fi
