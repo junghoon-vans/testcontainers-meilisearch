@@ -1,5 +1,6 @@
 package io.vanslog.testcontainers.meilisearch;
 
+import com.github.dockerjava.api.command.InspectContainerResponse;
 import java.util.ArrayList;
 import java.util.List;
 import org.testcontainers.containers.GenericContainer;
@@ -21,6 +22,7 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
   private static final DockerImageName DEFAULT_IMAGE_NAME = DockerImageName.parse("getmeili/meilisearch");
   private static final String DEFAULT_IMAGE_TAG = "v1.43.0";
 
+  private List<DocumentFixture> documentFixtures = List.of();
   private ImportType importType;
   private boolean ignoreDumpIfDbExists;
   private boolean ignoreSnapshotIfDbExists;
@@ -126,6 +128,7 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
    * @return The current instance of the Meilisearch container
    */
   public MeilisearchContainer withDumpImport(MountableFile dumpFile) {
+    assertNoDocumentFixtures();
     configureImportType(ImportType.DUMP);
     this.withCopyFileToContainer(dumpFile, DUMP_IMPORT_PATH);
     configureImportCommand();
@@ -158,6 +161,7 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
    * @return The current instance of the Meilisearch container
    */
   public MeilisearchContainer withSnapshotImport(MountableFile snapshotFile) {
+    assertNoDocumentFixtures();
     configureImportType(ImportType.SNAPSHOT);
     this.withCopyFileToContainer(snapshotFile, SNAPSHOT_IMPORT_PATH);
     configureImportCommand();
@@ -173,6 +177,56 @@ public class MeilisearchContainer extends GenericContainer<MeilisearchContainer>
     this.ignoreSnapshotIfDbExists = true;
     configureImportCommand();
     return self();
+  }
+
+  /**
+   * Add a classpath JSON array of documents after HTTP readiness. Fixtures are indexed in
+   * registration order and each task must succeed before startup completes. Fixture seeding
+   * cannot be combined with dump or snapshot imports or reusable containers.
+   *
+   * @param indexUid index to populate
+   * @param primaryKey document primary key
+   * @param classpathResource classpath resource containing a JSON array of objects
+   * @return the current container
+   */
+  public MeilisearchContainer withDocuments(String indexUid, String primaryKey, String classpathResource) {
+    if (importType != null) {
+      throw new IllegalStateException("Document fixtures cannot be combined with dump or snapshot imports");
+    }
+    DocumentFixture fixture = new DocumentFixture(indexUid, primaryKey, classpathResource);
+    if (documentFixtures.isEmpty()) {
+      documentFixtures = new ArrayList<>();
+    }
+    documentFixtures.add(fixture);
+    return self();
+  }
+
+  private void assertNoDocumentFixtures() {
+    if (!documentFixtures.isEmpty()) {
+      throw new IllegalStateException("Document fixtures cannot be combined with dump or snapshot imports");
+    }
+  }
+
+  @Override
+  protected void configure() {
+    super.configure();
+    if (!documentFixtures.isEmpty() && isShouldBeReused()) {
+      throw new IllegalStateException("Document fixtures cannot be used with reusable containers");
+    }
+  }
+
+  @Override
+  protected void containerIsStarted(InspectContainerResponse containerInfo, boolean reused) {
+    super.containerIsStarted(containerInfo, reused);
+    if (!documentFixtures.isEmpty()) {
+      if (isShouldBeReused() || reused) {
+        throw new IllegalStateException("Document fixtures cannot be used with reusable containers");
+      }
+      DocumentFixtureSeeder seeder = new DocumentFixtureSeeder(getEndpoint(), getMasterKey());
+      for (DocumentFixture fixture : documentFixtures) {
+        seeder.seed(fixture);
+      }
+    }
   }
 
   private void configureImportType(ImportType importType) {
