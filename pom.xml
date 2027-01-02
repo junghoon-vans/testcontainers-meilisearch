@@ -31,7 +31,7 @@
     <maven.compiler.target>17</maven.compiler.target>
     <!-- Dependencies -->
     <testcontainers>2.0.5</testcontainers>
-    <meilisearch-java>0.15.0</meilisearch-java>
+    <meilisearch-java>0.22.2</meilisearch-java>
     <junit-jupiter>5.10.0</junit-jupiter>
     <assertj-core>3.24.2</assertj-core>
     <logback>1.4.11</logback>
@@ -59,6 +59,12 @@
       <groupId>com.meilisearch.sdk</groupId>
       <artifactId>meilisearch-java</artifactId>
       <version>${meilisearch-java}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp-jvm</artifactId>
+      <version>5.3.2</version>
       <scope>test</scope>
     </dependency>
     <dependency>

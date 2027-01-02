@@ -65,7 +65,13 @@ If you use the Meilisearch Java SDK in tests, add:
 <dependency>
     <groupId>com.meilisearch.sdk</groupId>
     <artifactId>meilisearch-java</artifactId>
-    <version>0.15.0</version>
+    <version>0.22.2</version>
+    <scope>test</scope>
+</dependency>
+<dependency>
+    <groupId>com.squareup.okhttp3</groupId>
+    <artifactId>okhttp-jvm</artifactId>
+    <version>5.3.2</version>
     <scope>test</scope>
 </dependency>
 ```
