@@ -5,7 +5,7 @@ Testcontainers Meilisearch
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=testcontainers-meilisearch&metric=sqale_rating&branch=main)](https://sonarcloud.io/summary/new_code?id=testcontainers-meilisearch&branch=main)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=testcontainers-meilisearch&metric=coverage&branch=main)](https://sonarcloud.io/summary/new_code?id=testcontainers-meilisearch&branch=main)
 ![LICENSE](https://img.shields.io/github/license/junghoon-vans/testcontainers-meilisearch?label=License)
-[![DockerHub](https://img.shields.io/badge/meilisearch-v1.43.0-blue)](https://hub.docker.com/r/getmeili/meilisearch/tags?name=v1.43.0)
+[![DockerHub](https://img.shields.io/badge/meilisearch-v1.60.2-blue)](https://hub.docker.com/r/getmeili/meilisearch/tags?name=v1.60.2)
 
 A [Testcontainers](https://www.testcontainers.org/) implementation for [Meilisearch](https://www.meilisearch.com/).
 
