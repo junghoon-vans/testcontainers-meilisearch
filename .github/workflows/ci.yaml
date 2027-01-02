@@ -32,6 +32,18 @@ jobs:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Test release automation guards
+        run: |
+          mkdir -p target
+          node --experimental-test-coverage --test \
+            --test-coverage-include='.github/scripts/release-finalization.mjs' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=target/release-guards.lcov \
+            .github/scripts/release-finalization.test.mjs
+
       - name: Build and analyze
         env:
           TESTCONTAINERS_RYUK_DISABLED: true
@@ -46,3 +58,6 @@ jobs:
           -Dsonar.host.url=https://sonarcloud.io
           -Dsonar.organization=junghoon-ban
           -Dsonar.projectKey=testcontainers-meilisearch
+          -Dsonar.tests=src/test/java,.github/scripts
+          -Dsonar.test.inclusions=src/test/java/**,.github/scripts/*.test.mjs
+          -Dsonar.javascript.lcov.reportPaths=target/release-guards.lcov
