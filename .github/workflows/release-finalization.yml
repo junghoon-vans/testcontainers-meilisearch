@@ -62,6 +62,7 @@ jobs:
           git fetch --no-tags origin main
           current="$(git rev-parse origin/main)"
           candidate=
+          main_state=
           if [[ "$current" != "$START_SHA" ]]; then
             # Only the exact planned release as the first commit after dispatch can be resumed.
             git add -- pom.xml README.md
@@ -69,11 +70,11 @@ jobs:
             if [[ -z "$candidate" ]] ||
                [[ "$(git rev-list --parents -n 1 "$candidate")" != "$candidate $START_SHA" ]] ||
                [[ "$(git show -s --format=%s "$candidate")" != "Release $VERSION." ]] ||
-               [[ "$(git rev-parse "$candidate^{tree}")" != "$(git write-tree)" ]] ||
-               ! git diff --quiet "$candidate" "$current" -- pom.xml; then
-              echo '::error::main moved without the exact release plan and unchanged release POM.'
+               [[ "$(git rev-parse "$candidate^{tree}")" != "$(git write-tree)" ]]; then
+              echo '::error::main moved without the exact release plan.'
               exit 1
             fi
+            main_state="$(bash .github/scripts/check-release-main.sh "$candidate" "$current")"
             {
               echo "resume_sha=$candidate"
               echo "resume_main_sha=$current"
@@ -85,8 +86,13 @@ jobs:
             [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$candidate" ]] || { echo '::error::Release tag points to another commit'; exit 1; }
           elif [[ $? != 2 ]]; then
             echo '::error::Unable to check release tag'; exit 1
+          elif [[ "$main_state" == snapshot ]]; then
+            echo '::error::Next snapshot exists but the release tag is missing'; exit 1
           fi
-          bash .github/scripts/check-central-release.sh "$VERSION" "$candidate"
+          central="$(bash .github/scripts/check-central-release.sh "$VERSION" "$candidate")"
+          if [[ "$main_state" == snapshot && "$central" != deploy=false ]]; then
+            echo '::error::Next snapshot exists but Central does not have this release'; exit 1
+          fi
 
       - uses: actions/setup-java@v6
         with:
@@ -155,6 +161,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify release and create tag
+        id: tag
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
@@ -169,7 +176,8 @@ jobs:
             echo '::error::Release metadata mismatch'; exit 1
           fi
           git fetch --no-tags origin main
-          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo '::error::Release is not on main'; exit 1; }
+          main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$(git rev-parse origin/main)")"
+          echo "main_state=$main_state" >> "$GITHUB_OUTPUT"
           set +e
           git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null
           status=$?
@@ -178,6 +186,7 @@ jobs:
             git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
             [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$RELEASE_SHA" ]] || { echo '::error::Tag points to another commit'; exit 1; }
           elif [[ "$status" == 2 ]]; then
+            [[ "$main_state" == release ]] || { echo '::error::Next snapshot exists but the release tag is missing'; exit 1; }
             git tag "$TAG" "$RELEASE_SHA"
             auth="$(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 | tr -d '\n')"
             echo "::add-mask::$auth"
@@ -191,23 +200,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          MAIN_STATE: ${{ steps.tag.outputs.main_state }}
         run: |
           set +e
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > /tmp/github-release.json 2> /tmp/github-release-error
           status=$?
           set -e
-          if [[ "$status" == 0 ]]; then
-            if [[ "$(jq -r '.draft' /tmp/github-release.json)" == false ]]; then
-              echo 'published=true' >> "$GITHUB_OUTPUT"
-            fi
-          elif ! grep -q 'HTTP 404' /tmp/github-release-error; then
+          if [[ "$status" == 0 && "$(jq -r '.draft' /tmp/github-release.json)" == false ]]; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$MAIN_STATE" == snapshot ]]; then
+            echo '::error::Next snapshot exists but the GitHub Release is not published'
+            exit 1
+          elif [[ "$status" != 0 ]] && ! grep -q 'HTTP 404' /tmp/github-release-error; then
             cat /tmp/github-release-error >&2
             exit "$status"
           fi
 
       - name: Publish GitHub release
         if: steps.published.outputs.published != 'true'
-        uses: release-drafter/release-drafter@v8
+        uses: release-drafter/release-drafter@a8c0645c9a394340fc4c35b945a4c5d227fd82da # v8.1.0
         with:
           token: ${{ secrets.RELEASE_TOKEN }}
           publish: true
@@ -231,22 +242,15 @@ jobs:
           RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
         run: |
           [[ -n "$RELEASE_TOKEN" && "$(git rev-parse HEAD)" == "$RELEASE_SHA" ]] || { echo '::error::Missing token or incorrect release checkout'; exit 1; }
-          node .github/scripts/release-finalization.mjs rewrite pom.xml | tee /tmp/next-state
-          cp pom.xml /tmp/next-pom.xml
           git fetch --no-tags origin main
-          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo '::error::Release is not on main'; exit 1; }
-          git show origin/main:pom.xml > /tmp/main-pom.xml
-          git show "$RELEASE_SHA:pom.xml" > /tmp/release-pom.xml
-          if cmp -s /tmp/main-pom.xml /tmp/next-pom.xml; then
-            last_pom_commit="$(git log -1 --format=%H origin/main -- pom.xml)"
-            if [[ "$(git log -1 --format=%s "$last_pom_commit")" != 'Prepare next development iteration.' ]] || ! git show "$last_pom_commit^:pom.xml" | cmp -s - /tmp/release-pom.xml; then
-              echo '::error::Unexpected next-snapshot POM'; exit 1
-            fi
+          main="$(git rev-parse origin/main)"
+          main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$main")"
+          if [[ "$main_state" == snapshot ]]; then
+            echo 'The next snapshot commit is already on main.'
             exit 0
           fi
-          cmp -s /tmp/main-pom.xml /tmp/release-pom.xml || { echo '::error::main POM changed since release'; exit 1; }
-          git switch --detach origin/main
-          cp /tmp/next-pom.xml pom.xml
+          git switch --detach "$main"
+          node .github/scripts/release-finalization.mjs rewrite pom.xml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add pom.xml

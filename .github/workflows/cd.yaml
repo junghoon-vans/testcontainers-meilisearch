@@ -58,13 +58,17 @@ jobs:
               echo '::error::Invalid release SHA'; exit 1
             fi
             git fetch --no-tags origin main
-            git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo '::error::Release commit is not on main'; exit 1; }
+            main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$(git rev-parse origin/main)")"
             node .github/scripts/release-finalization.mjs inspect pom.xml "$(git log -1 --format=%s)" > /tmp/release-state
             cat /tmp/release-state
             if ! grep -Fx 'release=true' /tmp/release-state || ! grep -Fx "version=$RELEASE_VERSION" /tmp/release-state; then
               echo '::error::Release commit/version mismatch'; exit 1
             fi
-            bash .github/scripts/check-central-release.sh "$RELEASE_VERSION" "$RELEASE_SHA" | tee -a "$GITHUB_OUTPUT"
+            central="$(bash .github/scripts/check-central-release.sh "$RELEASE_VERSION" "$RELEASE_SHA")"
+            if [[ "$main_state" == snapshot && "$central" != deploy=false ]]; then
+              echo '::error::Next snapshot exists but Central does not have this release'; exit 1
+            fi
+            echo "$central" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Verify Central Publishing secrets
@@ -110,5 +114,8 @@ jobs:
           if [[ -z "$RELEASE_SHA" ]]; then
             ./mvnw -B -ntp --settings .github/snapshot-settings.xml -DskipTests deploy -P central
           else
+            git fetch --no-tags origin main
+            main_state="$(bash .github/scripts/check-release-main.sh "$RELEASE_SHA" "$(git rev-parse origin/main)")"
+            [[ "$main_state" == release ]] || { echo '::error::Cannot deploy after the next snapshot'; exit 1; }
             ./mvnw -B -ntp -DskipTests -Drelease.commit="$RELEASE_SHA" deploy -P central
           fi

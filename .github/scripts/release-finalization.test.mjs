@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url));
 const script = join(dir, 'release-finalization.mjs');
 const central = join(dir, 'check-central-release.sh');
+const checkMain = join(dir, 'check-release-main.sh');
 const pom = (version) => `<project>\n<groupId>io.vanslog</groupId>\n<artifactId>testcontainers-meilisearch</artifactId>\n<version>${version}</version>\n<properties><version>unchanged</version></properties>\n</project>\n`;
 const readme = `testImplementation 'io.vanslog:testcontainers-meilisearch:2.0.0'\n<dependency><groupId>io.vanslog</groupId><artifactId>testcontainers-meilisearch</artifactId><version>2.0.0</version></dependency>\n<dependency><groupId>com.meilisearch.sdk</groupId><artifactId>meilisearch-java</artifactId><version>0.22.2</version></dependency>\n`;
 function fixture(fn) {
@@ -57,6 +58,44 @@ test('snapshot and rewrite enforce branch and version lanes', () => fixture(root
   }
   for (const version of ['1.0.0', '2.0.0-SNAPSHOT', '3.0.0']) { writeFileSync(p, pom(version)); bad(run('rewrite', p)); }
   for (const version of ['1.0.0', '3.0.0']) { writeFileSync(p, pom(version)); bad(run('inspect', p, 'Release 1.0.0.')); }
+}));
+
+test('main guard tolerates unrelated commits and only the exact snapshot finalization', () => fixture(root => {
+  const path = join(root, 'pom.xml');
+  function git(...args) {
+    return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=Fixture',
+      '-c', 'user.email=fixture@example.invalid', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  }
+  function commit(subject, ...files) {
+    git('add', ...files);
+    git('commit', '-qm', subject);
+    return git('rev-parse', 'HEAD');
+  }
+  const check = (release, main) => spawnSync('bash', [checkMain, release, main], { cwd: root, encoding: 'utf8' });
+
+  git('init', '-q');
+  writeFileSync(path, pom('2.1.0'));
+  const release = commit('Release 2.1.0.', 'pom.xml');
+  writeFileSync(join(root, 'unrelated'), 'keep');
+  const later = commit('Unrelated change', 'unrelated');
+  ok(check(release, later), 'release\n');
+  bad(check(later, release));
+
+  writeFileSync(path, pom('2.2.0-SNAPSHOT'));
+  const wrongVersion = commit('Prepare next development iteration.', 'pom.xml');
+  bad(check(release, wrongVersion));
+
+  git('switch', '--detach', later);
+  writeFileSync(path, pom('2.1.1-SNAPSHOT'));
+  const wrongSubject = commit('Manual snapshot edit', 'pom.xml');
+  bad(check(release, wrongSubject));
+
+  git('switch', '--detach', later);
+  writeFileSync(path, pom('2.1.1-SNAPSHOT'));
+  const snapshot = commit('Prepare next development iteration.', 'pom.xml');
+  ok(check(release, snapshot), 'snapshot\n');
+  writeFileSync(join(root, 'unrelated'), 'still keep');
+  ok(check(release, commit('Later unrelated change', 'unrelated')), 'snapshot\n');
 }));
 
 test('Central probe fails closed and verifies real JAR provenance', () => fixture(root => {
